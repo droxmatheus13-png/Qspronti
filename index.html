@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Five Nights at Bonz's - Versão Integrada</title>
+    <style>
+        :root { --red: #ff0000; --green: #00ff00; --purple: #6a0dad; --blue: #0080ff; }
+        body { margin: 0; overflow: hidden; font-family: 'Courier New', monospace; background: #000; color: white; touch-action: none; }
+        
+        /* Interfaces de Menu e HUD */
+        .screen { position: absolute; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 10; }
+        #menu-inicial { background: radial-gradient(circle, #1a0000 0%, #000 100%); }
+        #hud { position: absolute; top: 10px; right: 10px; z-index: 100; display: none; text-align: right; }
+        .bar-container { width: 150px; height: 10px; background: #333; border: 1px solid #fff; margin-top: 5px; }
+        #sono-fill { width: 0%; height: 100%; background: var(--purple); transition: 0.3s; }
+        #objetivo { position: absolute; top: 20px; left: 20px; background: rgba(0,0,0,0.8); border-left: 4px solid var(--red); padding: 10px; font-size: 0.8rem; z-index: 5; display: none; }
+
+        /* PESADELO 2D (Mordida de 83) */
+        #nightmare-container { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 5000; display: none; flex-direction: column; align-items: center; justify-content: center; }
+        #minigame-canvas { width: 800px; height: 400px; background: #120012; border: 8px solid #333; image-rendering: pixelated; max-width: 95vw; }
+        #grito-fala { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 4rem; color: red; font-weight: bold; z-index: 6000; display: none; text-align: center; width: 100%; text-shadow: 0 0 20px #000; }
+
+        /* PC Escritório (19 Câmeras) */
+        #pc-interface { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #050505; display: none; z-index: 500; flex-direction: column; border: 12px solid #222; }
+        #pc-header { background: #1a1a1a; display: flex; padding: 10px; gap: 10px; border-bottom: 2px solid #333; }
+        .tab-content { flex: 1; display: none; padding: 10px; }
+        .tab-content.active { display: flex; }
+        #cam-selector { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; overflow-y: auto; background: #111; padding: 10px; }
+        .btn-cam { font-size: 0.7rem; padding: 10px; border: 1px solid #444; color: #ccc; background: #222; cursor: pointer; }
+        .btn-cam.active { border-color: var(--green); color: var(--green); }
+
+        /* Botões e Efeitos */
+        #btn-acessar-pc { position: absolute; bottom: 10%; left: 50%; transform: translateX(-50%); display: none; z-index: 20; border: 2px solid var(--green); color: var(--green); background: #000; padding: 15px; cursor: pointer; font-weight: bold; }
+        #fade-preto { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: black; z-index: 1000; pointer-events: none; opacity: 0; }
+        button { background: #000; color: #fff; border: 1px solid #444; padding: 10px; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+    <div id="fade-preto"></div>
+    <div id="grito-fala">EVAN, NÃO!!!</div>
+
+    <div id="menu-inicial" class="screen">
+        <h1 style="color:red; font-size:2.5rem; text-align:center;">FIVE NIGHTS<br>AT BONZ'S</h1>
+        <button onclick="iniciarJogo()">INICIAR TURNO</button>
+    </div>
+
+    <div id="hud">SONOLÊNCIA <div class="bar-container"><div id="sono-fill"></div></div></div>
+    <div id="objetivo">MISSÃO: <span id="msg-objetivo">Entre na Pizzaria</span></div>
+
+    <div id="nightmare-container">
+        <div id="diag-n" style="margin-bottom:10px; font-weight:bold;">"Ele quer dar um beijo no Fredbear!"</div>
+        <canvas id="minigame-canvas" width="400" height="200"></canvas>
+        <p style="font-size:0.7rem; color:#555; margin-top:10px;">CLIQUE PARA CARREGAR O IRMÃO</p>
+    </div>
+
+    <div id="pc-interface">
+        <div id="pc-header">
+            <button onclick="switchTab('tab-cams')">CÂMERAS</button>
+            <button onclick="switchTab('tab-energy')">ENERGIA</button>
+            <button style="margin-left:auto; background:red;" onclick="fecharPC()">DESLIGAR</button>
+        </div>
+        <div id="tab-cams" class="tab-content active">
+            <div style="flex:2; background:#000; border:2px solid #333; position:relative;">
+                <div id="cam-label" style="position:absolute; top:10px; left:10px; color:var(--green);">CAM 01 - PALCO</div>
+            </div>
+            <div id="cam-selector"></div>
+        </div>
+        <div id="tab-energy" class="tab-content">
+            <div style="text-align:center; width:100%;">
+                <h2>SISTEMA ELÉTRICO</h2>
+                <div class="bar-container" style="width:80%; margin:20px auto;"><div id="reset-fill" style="width:0%; height:100%; background:var(--green);"></div></div>
+                <button onclick="resetarEnergia()" style="padding:20px; background:red; color:white;">REBOOT (3 MINUTOS)</button>
+            </div>
+        </div>
+    </div>
+
+    <button id="btn-acessar-pc" onclick="abrirPC()">MONITOR</button>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        let scene, camera, renderer, sono = 0, emPesadelo = false, pcAberto = false;
+        let yaw = 0, pitch = 0, noEscritorio = false;
+        
+        // Dados do Pesadelo
+        let michaelX = 40, evanX = 65, fredbearX = 320, mClique = 0;
+        const camNames = ["PALCO", "CORREDOR E", "CORREDOR D", "COZINHA", "DEPÓSITO", "BANHEIROS", "KIDS ZONE", "PALCO 2", "BACKSTAGE", "ENTRADA", "ARCADE", "SALA A", "SALA B", "PEÇAS", "TÉCNICA", "VENT N", "VENT S", "CORREDOR F", "SEGURANÇA"];
+
+        function iniciarJogo() {
+            document.getElementById('menu-inicial').style.display = 'none';
+            init3D();
+        }
+
+        function init3D() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            // Chão e Mesa do Escritório
+            const room = new THREE.Mesh(new THREE.BoxGeometry(20, 10, 20), new THREE.MeshBasicMaterial({ color: 0x080808, side: THREE.BackSide }));
+            scene.add(room);
+            const mesa = new THREE.Mesh(new THREE.BoxGeometry(6, 1, 3), new THREE.MeshBasicMaterial({color: 0x1a0f00}));
+            mesa.position.set(0, 0, -6);
+            scene.add(mesa);
+
+            camera.position.set(0, 1.6, 0);
+            
+            noEscritorio = true;
+            document.getElementById('hud').style.display = 'block';
+            document.getElementById('btn-acessar-pc').style.display = 'block';
+            document.getElementById('objetivo').style.display = 'block';
+            document.getElementById('msg-objetivo').innerText = "Sobreviva até as 6AM";
+
+            setupControles();
+            setupCamButtons();
+            animate();
+        }
+
+        function setupControles() {
+            let isDragging = false, prevX, prevY;
+            const start = (x, y) => { if(!pcAberto) isDragging = true; prevX = x; prevY = y; };
+            const move = (x, y) => {
+                if(isDragging && !pcAberto) {
+                    yaw -= (x - prevX) * 0.003;
+                    pitch = Math.max(-0.6, Math.min(0.6, pitch - (y - prevY) * 0.003));
+                    camera.rotation.set(pitch, yaw, 0, 'YXZ');
+                    prevX = x; prevY = y;
+                }
+            };
+            window.addEventListener('mousedown', e => start(e.clientX, e.clientY));
+            window.addEventListener('mousemove', e => move(e.clientX, e.clientY));
+            window.addEventListener('mouseup', () => isDragging = false);
+            window.addEventListener('touchstart', e => start(e.touches[0].clientX, e.touches[0].clientY));
+            window.addEventListener('touchmove', e => move(e.touches[0].clientX, e.touches[0].clientY));
+            window.addEventListener('touchend', () => isDragging = false);
+        }
+
+        function setupCamButtons() {
+            const container = document.getElementById('cam-selector');
+            camNames.forEach((name, i) => {
+                const b = document.createElement('button');
+                b.className = 'btn-cam'; b.innerText = "CAM "+(i+1);
+                b.onclick = () => document.getElementById('cam-label').innerText = `CAM ${i+1} - ${name}`;
+                container.appendChild(b);
+            });
+        }
+
+        // --- SISTEMA DE PESADELO ---
+        const nCanvas = document.getElementById('minigame-canvas');
+        const nCtx = nCanvas.getContext('2d');
+
+        function triggerPesadelo() {
+            emPesadelo = true; fecharPC();
+            document.getElementById('nightmare-container').style.display = 'flex';
+            loopPesadelo();
+        }
+
+        function loopPesadelo() {
+            if(!emPesadelo) return;
+            nCtx.fillStyle = "#120012"; nCtx.fillRect(0,0,400,200);
+            nCtx.fillStyle = "#221100"; nCtx.fillRect(0, 150, 400, 50); // Chão
+            nCtx.fillStyle = "#ffd700"; nCtx.fillRect(fredbearX, 70, 45, 80); // Fredbear
+
+            // Amigos (Sprites simples)
+            const drawP = (x, color) => {
+                nCtx.fillStyle = "#444"; nCtx.fillRect(x, 110, 15, 40);
+                nCtx.fillStyle = color; nCtx.fillRect(x-2, 100, 20, 12);
+            };
+            drawP(michaelX, "red"); // Michael (Foxy)
+            drawP(michaelX-20, "blue"); // Bonnie
+            drawP(michaelX+20, "yellow"); // Chica
+            drawP(michaelX+40, "brown"); // Freddy
+
+            // Evan
+            nCtx.fillStyle = "#222"; nCtx.fillRect(evanX+15, 120, 12, 25);
+            nCtx.fillStyle = "white"; nCtx.fillRect(evanX+22, 125, 3, 3); // Lagrima
+
+            requestAnimationFrame(loopPesadelo);
+        }
+
+        nCanvas.onclick = () => {
+            if(michaelX < fredbearX - 45) { michaelX += 8; evanX += 8; }
+            else {
+                mClique++;
+                if(mClique > 5) {
+                    emPesadelo = false;
+                    document.getElementById('nightmare-container').style.display = 'none';
+                    document.getElementById('grito-fala').style.display = 'block';
+                    setTimeout(() => {
+                        document.getElementById('grito-fala').style.display = 'none';
+                        sono = 0; michaelX = 40; mClique = 0;
+                        camera.position.z = 0.5; setTimeout(()=> camera.position.z = 0, 150);
+                    }, 2000);
+                }
+            }
+        };
+
+        // --- ENERGIA E INTERFACE ---
+        function abrirPC() { pcAberto = true; document.getElementById('pc-interface').style.display = 'flex'; }
+        function fecharPC() { pcAberto = false; document.getElementById('pc-interface').style.display = 'none'; }
+        function switchTab(id) {
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+        }
+        function resetarEnergia() {
+            let p = 0; document.getElementById('fade-preto').style.opacity = 0.95;
+            let it = setInterval(() => {
+                p += (100/180); document.getElementById('reset-fill').style.width = p + "%";
+                if(p >= 100) { clearInterval(it); document.getElementById('fade-preto').style.opacity = 0; }
+            }, 1000);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if(noEscritorio && !pcAberto && !emPesadelo) {
+                sono += 0.04;
+                document.getElementById('sono-fill').style.width = sono + "%";
+                if(sono >= 100) triggerPesadelo();
+            }
+            renderer.render(scene, camera);
+        }
+
+        window.onload = () => { /* Menu inicial aguarda clique */ };
+    </script>
+</body>
+</html>
